@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dyna.Strom – Strompreise heute und morgen</title>
+<meta name="description" content="Dynamische Strompreise für Deutschland in 15-Minuten-Auflösung, mit Netzentgelt, Abgaben und Steuern.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M9 0 3 9h4l-1 7 7-10H9z' fill='%23257de0'/></svg>">
+<style>
+:root{color-scheme:light;--bg:#f5f6f7;--karte:#fff;--text:#191919;--leise:#626262;--linie:#e2e4e6;--serie:#257de0;--gut:#0aac23;--schlecht:#dc3c3d}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#101112;--karte:#191919;--text:#efefef;--leise:#a3a3a3;--linie:#323436;--serie:#338ced}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:980px;margin:0 auto;padding:24px 16px 40px}
+h1{font-size:1.25rem;margin:0}
+h2{font-size:1.15rem;margin:0}
+p{margin:0}
+.leise{color:var(--leise);font-size:.875rem}
+.jetzt{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px 40px;margin:20px 0 24px}
+.jetzt strong{display:block;font-size:3.25rem;line-height:1.05;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.jetzt strong small{font-size:1.1rem;font-weight:500;letter-spacing:0;color:var(--leise)}
+.regler{display:flex;flex-wrap:wrap;gap:12px 24px;margin-bottom:16px}
+label{display:flex;flex-direction:column;gap:4px;font-size:.875rem;color:var(--leise)}
+select,input,button{font:inherit;color:var(--text);background:var(--karte);border:1px solid var(--linie);border-radius:8px;padding:8px 10px;min-height:44px}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--serie);outline-offset:2px}
+.tag,.kasten{background:var(--karte);border:1px solid var(--linie);border-radius:12px;padding:16px;margin-bottom:16px}
+.kopf{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 16px;align-items:baseline}
+.zeiten{display:flex;flex-wrap:wrap;gap:4px 24px;margin:8px 0 4px}
+.zeiten b{font-variant-numeric:tabular-nums}
+.zeiten i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:8px;opacity:.6}
+.flaeche{position:relative}
+svg{display:block;width:100%;touch-action:pan-y;overflow:visible}
+svg text{fill:var(--leise);font-size:12px;font-variant-numeric:tabular-nums}
+.tipp{position:absolute;top:0;pointer-events:none;background:var(--text);color:var(--karte);border-radius:8px;padding:6px 10px;font-size:.8125rem;line-height:1.35;white-space:nowrap;transform:translateX(-50%)}
+.tipp b{display:block;font-size:1rem}
+summary{cursor:pointer;padding:10px 0;font-weight:600}
+.tag summary{font-weight:400;font-size:.875rem;color:var(--leise);padding:12px 0 0}
+.rollen{max-height:340px;overflow:auto;margin-top:8px}
+table{border-collapse:collapse;width:100%;font-size:.875rem;font-variant-numeric:tabular-nums}
+th,td{text-align:right;padding:6px 8px;border-bottom:1px solid var(--linie)}
+th:first-child,td:first-child{text-align:left}
+thead th{position:sticky;top:0;background:var(--karte)}
+.felder{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px 16px;margin:8px 0 12px;align-items:end}
+.felder input{width:100%}
+.meldung{border-left:4px solid var(--schlecht);padding:8px 12px;background:var(--karte);margin:16px 0}
+footer{margin-top:24px}
+a{color:inherit}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+  <h1>Strompreise heute und morgen</h1>
+  <p class="leise" id="stand"></p>
+  <p class="meldung" id="meldung" role="status" hidden></p>
+  <section class="jetzt" id="jetzt" hidden>
+    <div><span class="leise" id="jetztZeit"></span><strong id="jetztPreis"></strong></div>
+    <p class="leise" id="jetztText"></p>
+  </section>
+  <div class="regler">
+    <label>Anzeige
+      <select id="art"><option value="end">Endpreis brutto</option><option value="boerse">Nur Börse, netto</option></select>
+    </label>
+    <label>Gesuchtes Zeitfenster
+      <select id="dauer"><option value="4">1 Stunde</option><option value="8">2 Stunden</option><option value="12" selected>3 Stunden</option><option value="16">4 Stunden</option><option value="24">6 Stunden</option></select>
+    </label>
+  </div>
+  <div id="tage"></div>
+
+  <details class="kasten" id="einstellungen">
+    <summary>Meine Tarifwerte</summary>
+    <p class="leise" id="profil"></p>
+    <div class="felder">
+      <label>Netzentgelt (ct/kWh netto)<input id="f_netz" inputmode="decimal" autocomplete="off"></label>
+      <label>Konzessionsabgabe (ct/kWh netto)<input id="f_konz" inputmode="decimal" autocomplete="off"></label>
+      <label>Aufschlag des Anbieters (ct/kWh brutto)<input id="f_auf" inputmode="decimal" autocomplete="off"></label>
+    </div>
+    <p class="leise" id="fehler" role="alert"></p>
+    <button type="button" id="zurueck">Vorgaben wiederherstellen</button>
+    <p class="leise" style="margin-top:12px">Leere Felder nutzen die Vorgabe. Deine Werte bleiben in diesem Browser. Umlagen und Stromsteuer gelten bundesweit und wechseln automatisch zum Jahresanfang.</p>
+  </details>
+
+  <section class="kasten">
+    <h2>So setzt sich der feste Anteil zusammen</h2>
+    <table id="teile"><thead></thead><tbody></tbody></table>
+    <p class="leise" style="margin-top:12px">Alle Werte in ct/kWh inklusive 19 % Mehrwertsteuer. Dazu kommt der Börsenpreis plus Mehrwertsteuer. Monatliche Grundpreise für Anbieter, Netz und Zähler sind nicht enthalten.</p>
+  </section>
+
+  <footer class="leise">
+    Preisdaten: Bundesnetzagentur | <a href="https://www.smard.de">SMARD.de</a> über <a href="https://www.energy-charts.info">Energy-Charts</a> (Fraunhofer ISE), <a href="https://creativecommons.org/licenses/by/4.0/deed.de">CC BY 4.0</a>; Endpreise selbst berechnet. Alle Angaben ohne Gewähr, maßgeblich ist deine Stromrechnung.
+  </footer>
+</main>
+<script type="module">
+import { SCHRITT, bestandteile, endpreise, fenster, summe } from "./preis.js";
+
+const $ = id => document.getElementById(id);
+const TZ = "Europe/Berlin";
+const zeitFmt = new Intl.DateTimeFormat("de-DE", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+const isoFmt = new Intl.DateTimeFormat("sv-SE", { timeZone: TZ });
+const tagFmt = new Intl.DateTimeFormat("de-DE", { timeZone: "UTC", weekday: "long", day: "numeric", month: "long" });
+const standFmt = new Intl.DateTimeFormat("de-DE", { timeZone: TZ, day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+const zahl = (v, n = 1) => v.toLocaleString("de-DE", { minimumFractionDigits: n, maximumFractionDigits: n });
+const uhr = (start, i) => zeitFmt.format((start + i * SCHRITT) * 1000);
+const spanne = (start, i, n) => { const e = uhr(start, i + n); return `${uhr(start, i)}–${e === "00:00" ? "24:00" : e}`; };
+const folgetag = iso => new Date(Date.parse(iso + "T12:00Z") + 864e5).toISOString().slice(0, 10);
+const FELDER = { f_netz: "netzentgelt_netto", f_konz: "konzessionsabgabe_netto", f_auf: "aufschlag_brutto" };
+
+let daten, tarife, eigene = {};
+try { eigene = JSON.parse(localStorage.getItem("dynastrom")) ?? {}; } catch {}
+const merke = () => { try { localStorage.setItem("dynastrom", JSON.stringify(eigene)); } catch {} };
+
+function el(name, attr = {}, ...kinder) {
+  const e = document.createElement(name);
+  for (const [k, v] of Object.entries(attr)) k === "class" ? e.className = v : e.setAttribute(k, v);
+  e.append(...kinder);
+  return e;
+}
+function sv(eltern, name, attr, text) {
+  const e = document.createElementNS("http://www.w3.org/2000/svg", name);
+  for (const [k, v] of Object.entries(attr)) e.setAttribute(k, v);
+  if (text !== undefined) e.textContent = text;
+  eltern.append(e);
+  return e;
+}
+
+function werteFuer(iso) {
+  const t = daten.tage[iso];
+  if (!t) return null;
+  const boerse = t.preise.map(p => p / 10);
+  const w = $("art").value === "boerse" ? boerse : endpreise(tarife, iso, t.preise, eigene);
+  return w && { w, boerse, start: t.start };
+}
+
+function zeichne() {
+  const jetzt = Math.floor(Date.now() / 1000);
+  const heute = isoFmt.format(new Date()), morgen = folgetag(heute);
+  const tage = [["Heute", heute, werteFuer(heute)], ["Morgen", morgen, werteFuer(morgen)]];
+  const alle = tage.flatMap(([, , d]) => d ? d.w : []);
+  const oben = Math.max(1, ...alle), unten = Math.min(0, ...alle);
+  $("tage").replaceChildren(...tage.map(([name, iso, d]) => tagKarte(name, iso, d, jetzt, unten, oben)));
+
+  const h = tage[0][2], i = h ? Math.floor((jetzt - h.start) / SCHRITT) : -1;
+  $("jetzt").hidden = !h;
+  if (h) {
+    const v = h.w[i], schnitt = h.w.reduce((a, b) => a + b) / h.w.length, diff = v - schnitt;
+    $("jetztZeit").textContent = `Jetzt, ${spanne(h.start, i, 1)} Uhr`;
+    $("jetztPreis").replaceChildren(zahl(v), " ", el("small", {}, "ct/kWh"));
+    $("jetztText").textContent = Math.abs(diff) < .05 ? "Genau im Tagesdurchschnitt" : `${zahl(Math.abs(diff))} ct ${diff < 0 ? "unter" : "über"} dem Tagesdurchschnitt von ${zahl(schnitt)} ct`;
+  }
+  $("meldung").hidden = !!h;
+  if (!h) $("meldung").textContent = daten.tage[heute] ? "Für heute sind noch keine Tarifwerte hinterlegt." : "Für heute liegen keine Preise vor. Der letzte Datenabruf ist vermutlich fehlgeschlagen.";
+  zusammensetzung(heute, morgen);
+}
+
+function tagKarte(name, iso, d, jetzt, unten, oben) {
+  const karte = el("section", { class: "tag" });
+  const kopf = el("div", { class: "kopf" }, el("h2", {}, `${name}, ${tagFmt.format(new Date(iso + "T12:00Z"))}`));
+  karte.append(kopf);
+  if (!d) {
+    karte.append(el("p", { class: "leise" }, name === "Morgen" && !daten.tage[iso]
+      ? "Die Preise für morgen erscheinen meist zwischen 13 und 14 Uhr." : "Keine Daten vorhanden."));
+    return karte;
+  }
+  const { w, start, boerse } = d, n = +$("dauer").value;
+  const g = fenster(w, n), t = fenster(w, n, false);
+  kopf.append(el("span", { class: "leise" }, `Ø ${zahl(w.reduce((a, b) => a + b) / w.length)} · min ${zahl(Math.min(...w))} · max ${zahl(Math.max(...w))} ct/kWh`));
+  const zeile = (farbe, text, f) => el("span", {}, el("i", { style: `background:var(${farbe})` }), text + " ", el("b", {}, spanne(start, f.index, n)), ` (Ø ${zahl(f.schnitt)} ct)`);
+  karte.append(el("div", { class: "zeiten" }, zeile("--gut", "Günstig", g), zeile("--schlecht", "Teuer", t)));
+
+  const B = Math.max(280, $("tage").clientWidth - 34), H = 260, L = 32, U = 24, O = 12, m = w.length;
+  const x = i => L + i / m * (B - L - 6), y = v => O + (oben - v) / (oben - unten) * (H - O - U);
+  const flaeche = el("div", { class: "flaeche" });
+  const s = sv(flaeche, "svg", { viewBox: `0 0 ${B} ${H}`, height: H, tabindex: 0, role: "img",
+    "aria-label": `Preisverlauf ${name}. Günstigstes Fenster ${spanne(start, g.index, n)}. Pfeiltasten zeigen einzelne Werte, alle Werte stehen in der Tabelle.` });
+  const stufe = [1, 2, 5, 10, 20, 50, 100].find(q => (oben - unten) / q <= 6) ?? 200;
+  for (let v = Math.ceil(unten / stufe) * stufe; v <= oben; v += stufe) {
+    sv(s, "line", { x1: L, x2: B - 6, y1: y(v), y2: y(v), stroke: "var(--linie)" });
+    sv(s, "text", { x: L - 6, y: y(v) + 4, "text-anchor": "end" }, v);
+  }
+  const linie = (a, b) => { let p = `M${x(a)} ${y(w[a])}`; for (let i = a; i < b; i++) p += `V${y(w[i])}H${x(i + 1)}`; return p; };
+  const flaechenPfad = (a, b) => `${linie(a, b)}V${y(0)}H${x(a)}Z`;
+  sv(s, "path", { d: flaechenPfad(0, m), fill: "var(--serie)", opacity: .15 });
+  sv(s, "path", { d: flaechenPfad(g.index, g.index + n), fill: "var(--gut)", opacity: .35 });
+  sv(s, "path", { d: flaechenPfad(t.index, t.index + n), fill: "var(--schlecht)", opacity: .3 });
+  sv(s, "path", { d: linie(0, m), fill: "none", stroke: "var(--serie)", "stroke-width": 2, "stroke-linejoin": "round" });
+  const takt = B < 460 ? 6 : 3;
+  for (let i = 0; i < m; i++) {
+    const [h, mi] = uhr(start, i).split(":").map(Number);
+    if (mi === 0 && h % takt === 0) sv(s, "text", { x: x(i), y: H - 6, "text-anchor": i ? "middle" : "start" }, String(h).padStart(2, "0"));
+  }
+  sv(s, "text", { x: x(m), y: H - 6, "text-anchor": "end" }, "24 Uhr");
+  if (jetzt >= start && jetzt < start + m * SCHRITT) {
+    const xj = x((jetzt - start) / SCHRITT);
+    sv(s, "line", { x1: xj, x2: xj, y1: O, y2: H - U, stroke: "var(--text)", "stroke-width": 1.5, "stroke-dasharray": "3 3" });
+  }
+  const faden = sv(s, "line", { y1: O, y2: H - U, stroke: "var(--text)", visibility: "hidden" });
+  const punkt = sv(s, "circle", { r: 5, fill: "var(--serie)", stroke: "var(--karte)", "stroke-width": 2, visibility: "hidden" });
+  const tipp = el("div", { class: "tipp" }); tipp.hidden = true; flaeche.append(tipp);
+  let auswahl = -1;
+  const zeige = i => {
+    auswahl = i = Math.min(m - 1, Math.max(0, i));
+    const px = x(i + .5);
+    faden.setAttribute("x1", px); faden.setAttribute("x2", px);
+    punkt.setAttribute("cx", px); punkt.setAttribute("cy", y(w[i]));
+    faden.setAttribute("visibility", "visible"); punkt.setAttribute("visibility", "visible");
+    tipp.replaceChildren(el("b", {}, `${zahl(w[i])} ct/kWh`), `${spanne(start, i, 1)} Uhr`);
+    if ($("art").value === "end") tipp.append(el("br"), `Börse ${zahl(boerse[i])} ct netto`);
+    tipp.style.left = `${Math.min(B - 78, Math.max(78, px))}px`;
+    tipp.style.top = y(w[i]) > 90 ? `${Math.max(0, y(w[i]) - 84)}px` : `${y(w[i]) + 16}px`;
+    tipp.hidden = false;
+  };
+  const weg = () => { faden.setAttribute("visibility", "hidden"); punkt.setAttribute("visibility", "hidden"); tipp.hidden = true; };
+  const zeiger = e => { const r = s.getBoundingClientRect(); zeige(Math.floor(((e.clientX - r.left) * B / r.width - L) / (B - L - 6) * m)); };
+  s.addEventListener("pointermove", zeiger);
+  s.addEventListener("pointerdown", zeiger);
+  s.addEventListener("pointerleave", weg);
+  s.addEventListener("blur", weg);
+  s.addEventListener("keydown", e => {
+    const d = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    if (d) { e.preventDefault(); zeige(auswahl < 0 ? Math.max(0, Math.floor((jetzt - start) / SCHRITT)) : auswahl + d); }
+  });
+  karte.append(flaeche);
+
+  const tb = el("tbody");
+  w.forEach((v, i) => tb.append(el("tr", {}, el("td", {}, spanne(start, i, 1)), el("td", {}, zahl(boerse[i], 2)), el("td", {}, zahl(v, 2)))));
+  karte.append(el("details", {}, el("summary", {}, "Alle Werte als Tabelle"), el("div", { class: "rollen" },
+    el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, "Uhrzeit"), el("th", {}, "Börse netto"), el("th", {}, $("art").value === "end" ? "Endpreis" : "Angezeigt"))), tb))));
+  return karte;
+}
+
+function zusammensetzung(heute, morgen) {
+  const spalten = [["Heute", bestandteile(tarife, heute, eigene)]];
+  const m = bestandteile(tarife, morgen, eigene);
+  if (m && spalten[0][1] && Math.abs(summe(m) - summe(spalten[0][1])) > .001) spalten.push(["Morgen", m]);
+  if (!spalten[0][1]) return;
+  $("teile").tHead.replaceChildren(el("tr", {}, el("th", {}, "Bestandteil"), ...spalten.map(([n]) => el("th", {}, n))));
+  $("teile").tBodies[0].replaceChildren(
+    ...spalten[0][1].map(([n], i) => el("tr", {}, el("td", {}, n), ...spalten.map(([, t]) => el("td", {}, zahl(t[i][1], 2))))),
+    el("tr", {}, el("th", {}, "Fester Anteil"), ...spalten.map(([, t]) => el("th", {}, zahl(summe(t), 2)))));
+}
+
+function felderFuellen() {
+  const vorgabe = { ...tarife, ...tarife.zeitraeume.find(z => z.ab <= isoFmt.format(new Date()) && isoFmt.format(new Date()) <= z.bis) };
+  for (const [id, k] of Object.entries(FELDER)) {
+    $(id).placeholder = vorgabe[k] === undefined ? "" : zahl(vorgabe[k], 2);
+    $(id).value = eigene[k] === undefined ? "" : String(eigene[k]).replace(".", ",");
+  }
+}
+
+for (const [id, k] of Object.entries(FELDER)) $(id).addEventListener("input", e => {
+  const roh = e.target.value.trim(), v = Number(roh.replace(",", "."));
+  const ok = roh === "" || (Number.isFinite(v) && v >= 0 && v <= 100);
+  e.target.setAttribute("aria-invalid", String(!ok));
+  $("fehler").textContent = ok ? "" : "Bitte eine Zahl zwischen 0 und 100 eingeben, zum Beispiel 5,48.";
+  if (!ok) return;
+  if (roh === "") delete eigene[k]; else eigene[k] = v;
+  merke(); zeichne();
+});
+$("zurueck").addEventListener("click", () => { eigene = {}; merke(); $("fehler").textContent = ""; felderFuellen(); zeichne(); });
+$("art").addEventListener("change", zeichne);
+$("dauer").addEventListener("change", zeichne);
+
+const lade = async p => { const r = await fetch(p, { cache: "no-cache" }); if (!r.ok) throw new Error(p); return r.json(); };
+async function aktualisiere() {
+  try {
+    [daten, tarife] = await Promise.all([lade("data/prices.json"), lade("data/tarife.json")]);
+    $("stand").textContent = `Deutschland, 15-Minuten-Preise. Stand: ${standFmt.format(new Date(daten.aktualisiert))} Uhr`;
+    $("profil").textContent = `Vorgabe: ${tarife.profil}.`;
+    if (!document.activeElement?.closest("#einstellungen")) felderFuellen();
+    zeichne();
+  } catch (e) {
+    console.error(e);
+    if (!daten) { $("meldung").textContent = "Die Preisdaten konnten nicht geladen werden. Bitte lade die Seite neu."; $("meldung").hidden = false; }
+  }
+}
+await aktualisiere();
+setInterval(aktualisiere, 5 * 60 * 1000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) aktualisiere(); });
+let breite = innerWidth;
+addEventListener("resize", () => { if (innerWidth !== breite && tarife) { breite = innerWidth; zeichne(); } });
+</script>
+</body>
+</html>

@@ -1,0 +1,27 @@
+{
+  "hinweis": "Alle Werte in ct/kWh. netto = zzgl. 19 % Umsatzsteuer. Neue Jahre einfach als weiteren Zeitraum ergänzen.",
+  "mwst": 0.19,
+  "profil": "Tibber Smart Dynamic, EAM Netz (Dautphetal)",
+  "aufschlag_brutto": 2.15,
+  "konzessionsabgabe_netto": 1.32,
+  "zeitraeume": [
+    {
+      "ab": "2026-01-01",
+      "bis": "2026-12-31",
+      "netzentgelt_netto": 5.48,
+      "kwkg_umlage_netto": 0.446,
+      "offshore_umlage_netto": 0.941,
+      "besondere_netznutzung_netto": 1.559,
+      "stromsteuer_netto": 2.05
+    },
+    {
+      "ab": "2027-01-01",
+      "bis": "2027-12-31",
+      "netzentgelt_netto": 5.45,
+      "kwkg_umlage_netto": 0.451,
+      "offshore_umlage_netto": 1.143,
+      "besondere_netznutzung_netto": 2.027,
+      "stromsteuer_netto": 0.1
+    }
+  ]
+}
