@@ -14,7 +14,7 @@ Voreingestellt sind Tibber Smart Dynamic und EAM Netz (Dautphetal). Andere Werte
 | `web/data/prices.json` | Aktuelle Börsenpreise |
 | `web/data/tarife.json` | Tarife und Abgaben mit Gültigkeitszeitraum |
 
-Die Börsenpreise für den Folgetag erscheinen meist zwischen 13 und 14 Uhr.
+Die Börsenpreise für den Folgetag erscheinen meist zwischen 13 und 14 Uhr. GitHub startet geplante Läufe manchmal verspätet oder gar nicht. Fehlt ein Tag, lädt die Web-App ihn deshalb direkt bei Energy-Charts nach.
 
 ## Einrichtung
 

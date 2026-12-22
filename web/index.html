@@ -262,9 +262,35 @@ $("art").addEventListener("change", zeichne);
 $("dauer").addEventListener("change", zeichne);
 
 const lade = async p => { const r = await fetch(p, { cache: "no-cache" }); if (!r.ok) throw new Error(p); return r.json(); };
+
+// Fehlt ein Tag, weil der geplante GitHub-Lauf ausblieb, holt die Seite ihn direkt. ?direkt erzwingt das zum Testen.
+async function ergaenze() {
+  const jetzt = new Date(), heute = isoFmt.format(jetzt), morgen = folgetag(heute);
+  const erzwungen = new URLSearchParams(location.search).has("direkt");
+  if (erzwungen) daten.tage = {};
+  const mittags = +uhr(jetzt / 1000, 0).slice(0, 2) >= 13;
+  if (daten.tage[heute] && (daten.tage[morgen] || !mittags)) return;
+  const r = await fetch(`https://api.energy-charts.info/price?bzn=DE-LU&start=${heute}&end=${morgen}`, { signal: AbortSignal.timeout(15000) });
+  if (!r.ok) throw new Error(`Energy-Charts ${r.status}`);
+  const roh = await r.json(), neu = {};
+  if (!roh.unit?.includes("MWh")) throw new Error("Unerwartete Einheit");
+  roh.unix_seconds.forEach((t, i) => {
+    const tag = neu[isoFmt.format(t * 1000)] ??= { start: t, preise: [], ok: true };
+    if (roh.price[i] === null || t !== tag.start + tag.preise.length * SCHRITT) tag.ok = false;
+    tag.preise.push(roh.price[i]);
+  });
+  for (const [iso, { start, preise, ok }] of Object.entries(neu)) {
+    // nur vollständige Tage: von Mitternacht bis Mitternacht
+    if (!ok || uhr(start, 0) !== "00:00" || uhr(start, preise.length) !== "00:00" || daten.tage[iso]) continue;
+    daten.tage[iso] = { start, preise };
+    daten.aktualisiert = jetzt.toISOString();
+  }
+}
+
 async function aktualisiere() {
   try {
     [daten, tarife] = await Promise.all([lade("data/prices.json"), lade("data/tarife.json")]);
+    await ergaenze().catch(e => console.warn("Direktabruf nicht möglich:", e));
     $("stand").textContent = `Deutschland, 15-Minuten-Preise. Stand: ${standFmt.format(new Date(daten.aktualisiert))} Uhr`;
     $("profil").textContent = `Vorgabe: ${tarife.profil}.`;
     if (!document.activeElement?.closest("#einstellungen")) felderFuellen();
