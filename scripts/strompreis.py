@@ -18,6 +18,10 @@ from zoneinfo import ZoneInfo
 TZ = ZoneInfo("Europe/Berlin")
 DATEN = Path(__file__).resolve().parent.parent / "web" / "data"
 API = "https://api.energy-charts.info/price?bzn=DE-LU&start={}&end={}"
+# 4169 = Großhandelspreis der Gebotszone Deutschland/Luxemburg
+SMARD = "https://www.smard.de/app/chart_data/4169/DE/4169_DE_quarterhour_{}.json"
+QUELLE = "Bundesnetzagentur | SMARD.de über Energy-Charts (Fraunhofer ISE), CC BY 4.0"
+QUELLE_SMARD = "Bundesnetzagentur | SMARD.de, CC BY 4.0"
 SCHRITT = 900
 WOCHENTAGE = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
 
@@ -54,13 +58,12 @@ def tag_vollstaendig(reihe, tag):
     return all(t in reihe for t in range(a, b, SCHRITT))
 
 
-def abruf(heute, versuche=3):
-    url = API.format(heute.isoformat(), (heute + timedelta(days=1)).isoformat())
+def lade(url, versuche=3):
     for i in range(versuche):
         try:
             anfrage = urllib.request.Request(url, headers={"User-Agent": "Dyna.Strom"})
             with urllib.request.urlopen(anfrage, timeout=30) as antwort:
-                return pruefe(json.load(antwort))
+                return json.load(antwort)
         except Exception as fehler:
             if i == versuche - 1:
                 raise
@@ -68,7 +71,40 @@ def abruf(heute, versuche=3):
             time.sleep(10 * (i + 1))
 
 
-def speichere(reihe, pfad):
+def von_energy_charts(heute):
+    return pruefe(lade(API.format(heute.isoformat(), (heute + timedelta(days=1)).isoformat())))
+
+
+def von_smard(heute):
+    """SMARD liefert je Kalenderwoche eine Datei, benannt nach Montag 0 Uhr (Millisekunden)."""
+    morgen = heute + timedelta(days=1)
+    montag = lambda tag: tag - timedelta(days=tag.weekday())
+    paare = lade(SMARD.format(tagesgrenzen(montag(heute))[0] * 1000))["series"]
+    if montag(morgen) != montag(heute):
+        try:
+            paare = paare + lade(SMARD.format(tagesgrenzen(montag(morgen))[0] * 1000), 1)["series"]
+        except Exception as fehler:  # neue Woche ist oft noch nicht veröffentlicht
+            print(f"SMARD: Woche von morgen fehlt noch: {fehler}", file=sys.stderr)
+    a, b = tagesgrenzen(heute)[0], tagesgrenzen(morgen)[1]
+    paare = [(t // 1000, p) for t, p in paare if a <= t // 1000 < b]
+    return pruefe({"unit": "EUR / MWh", "unix_seconds": [t for t, _ in paare], "price": [p for _, p in paare]})
+
+
+def abruf(heute):
+    """Holt die Preise bei Energy-Charts, ersatzweise bei SMARD. Ergebnis: (Reihe, Quellenangabe)."""
+    for name, hole, quelle in (("Energy-Charts", von_energy_charts, QUELLE), ("SMARD", von_smard, QUELLE_SMARD)):
+        try:
+            reihe = hole(heute)
+            if tag_vollstaendig(reihe, heute):
+                return reihe, quelle
+            fehler = "Preise für heute unvollständig"
+        except Exception as e:
+            fehler = e
+        print(f"{name} nicht nutzbar: {fehler}", file=sys.stderr)
+    raise RuntimeError("Weder Energy-Charts noch SMARD liefern Preise für heute")
+
+
+def speichere(reihe, pfad, quelle=QUELLE):
     """Schreibt nur vollständige Tage und nur bei Änderungen. True = geändert."""
     tage = sorted({datetime.fromtimestamp(t, TZ).date() for t in reihe})
     voll = {}
@@ -79,10 +115,12 @@ def speichere(reihe, pfad):
     if not voll:
         raise ValueError("Kein vollständiger Tag in der Antwort")
     alt = json.loads(pfad.read_text("utf-8")) if pfad.exists() else {}
+    # Schon gespeicherte spätere Tage behalten, falls die Quelle sie (noch) nicht liefert
+    voll.update({t: e for t, e in alt.get("tage", {}).items() if t > max(voll)})
     if alt.get("tage") == voll:
         return False
     pfad.write_text(json.dumps({
-        "quelle": "Bundesnetzagentur | SMARD.de über Energy-Charts (Fraunhofer ISE), CC BY 4.0",
+        "quelle": quelle,
         "gebotszone": "DE-LU",
         "einheit": "EUR/MWh",
         "schritt_sekunden": SCHRITT,
@@ -138,7 +176,7 @@ def auswertung(tarife, tag, eintrag, laenge):
             "g_preis": mittel(g), "t_preis": mittel(t)}
 
 
-def zeichne(tarife, tage, laenge, ziel):
+def zeichne(tarife, tage, laenge, ziel, quelle=QUELLE):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -177,7 +215,7 @@ def zeichne(tarife, tage, laenge, ziel):
             seite.set_visible(False)
         ax.set_ylabel("ct/kWh brutto", color=leise, fontsize=11.5)
     fig.text(.012, .008, f"Endpreis inkl. Netzentgelt, Abgaben, Umlagen, Steuern und Aufschlag, ohne Grundpreis. {tarife['profil']}.\n"
-             "Daten: Bundesnetzagentur | SMARD.de über Energy-Charts.info, CC BY 4.0", fontsize=9.5, color=leise, va="bottom", linespacing=1.5)
+             f"Daten: {quelle}", fontsize=9.5, color=leise, va="bottom", linespacing=1.5)
     fig.tight_layout(rect=(0, .055 if n > 1 else .09, 1, 1), h_pad=2.2)
     fig.savefig(ziel, facecolor="white")
     return daten
@@ -195,13 +233,14 @@ def main():
     a = p.parse_args()
 
     if a.befehl == "abruf":
-        reihe = pruefe(json.loads(a.roh.read_text("utf-8"))) if a.roh else abruf(a.heute)
-        geaendert = speichere(reihe, a.daten)
+        reihe, quelle = (pruefe(json.loads(a.roh.read_text("utf-8"))), QUELLE) if a.roh else abruf(a.heute)
+        geaendert = speichere(reihe, a.daten, quelle)
         print("geändert" if geaendert else "unverändert")
         return
 
     tarife = json.loads(a.tarife.read_text("utf-8"))
-    alle = json.loads(a.daten.read_text("utf-8"))["tage"]
+    daten = json.loads(a.daten.read_text("utf-8"))
+    alle = daten["tage"]
     tage = []
     for name, tag in (("Heute", a.heute), ("Morgen", a.heute + timedelta(days=1))):
         if tag.isoformat() in alle:
@@ -210,7 +249,7 @@ def main():
             print(f"FEHLT: {name} ({tag})")
     if not tage:
         sys.exit("Keine Preise für heute oder morgen vorhanden")
-    for name, tag, d in zeichne(tarife, tage, round(a.stunden * 4), a.ausgabe):
+    for name, tag, d in zeichne(tarife, tage, round(a.stunden * 4), a.ausgabe, daten.get("quelle", QUELLE)):
         print(f"{name} {tag}: Ø {ct(d['schnitt'])} ct | min {ct(d['min'])} um {d['min_um']} | max {ct(d['max'])} um {d['max_um']}"
               f" | günstigste {a.stunden:g} h {d['g_text']} (Ø {ct(d['g_preis'])}) | teuerste {a.stunden:g} h {d['t_text']} (Ø {ct(d['t_preis'])})")
 

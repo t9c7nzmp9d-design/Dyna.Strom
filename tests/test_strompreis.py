@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from datetime import date
 from pathlib import Path
+from unittest import mock
 
 WURZEL = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(WURZEL / "scripts"))
@@ -63,6 +64,47 @@ class Tage(unittest.TestCase):
     def test_guenstigstes_fenster(self):
         self.assertEqual(s.fenster([5, 1, 1, 5, 9, 9], 2), 1)
         self.assertEqual(s.fenster([5, 1, 1, 5, 9, 9], 2, False), 4)
+
+
+class Ersatzquelle(unittest.TestCase):
+    SONNTAG = date(2026, 12, 27)
+
+    def netz(self, neue_woche):
+        """Energy-Charts gestört; SMARD liefert Wochendateien ab dem 21. und 28.12."""
+        def lade(url, versuche=3):
+            if "energy-charts" in url:
+                raise OSError("HTTP Error 503")
+            montag = int(url.rsplit("_", 1)[1].split(".")[0])
+            if montag == 1797807600000:
+                return {"series": [[montag + i * 900000, float(i)] for i in range(7 * 96)]}
+            if montag == 1798412400000 and neue_woche:
+                return {"series": [[montag + i * 900000, 5.0 if i < 96 else None] for i in range(7 * 96)]}
+            raise OSError("HTTP Error 404")
+        return mock.patch.object(s, "lade", lade)
+
+    def test_smard_springt_ein_auch_ueber_wochenwechsel(self):
+        with self.netz(True):
+            reihe, quelle = s.abruf(self.SONNTAG)
+        self.assertEqual(quelle, s.QUELLE_SMARD)
+        self.assertEqual(len(reihe), 192)
+        self.assertEqual(reihe[s.tagesgrenzen(self.SONNTAG)[0]], 576.0)
+
+    def test_neue_woche_fehlt_noch(self):
+        with self.netz(False):
+            self.assertEqual(len(s.abruf(self.SONNTAG)[0]), 96)
+
+    def test_leere_preise_sind_ein_fehler(self):
+        with mock.patch.object(s, "von_energy_charts", return_value={}), \
+             mock.patch.object(s, "von_smard", return_value={}), self.assertRaises(RuntimeError):
+            s.abruf(self.SONNTAG)
+
+    def test_gespeicherter_morgen_bleibt_erhalten(self):
+        a, m = s.tagesgrenzen(self.SONNTAG)
+        with tempfile.TemporaryDirectory() as o:
+            p = Path(o) / "p.json"
+            s.speichere({t: 1.0 for t in range(a, m + 96 * 900, 900)}, p)
+            self.assertFalse(s.speichere({t: 1.0 for t in range(a, m, 900)}, p))
+            self.assertEqual(len(json.loads(p.read_text())["tage"]), 2)
 
 
 if __name__ == "__main__":
